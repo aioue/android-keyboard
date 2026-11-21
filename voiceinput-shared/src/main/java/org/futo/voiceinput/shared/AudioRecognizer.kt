@@ -7,11 +7,8 @@ import android.content.pm.PackageManager
 import android.hardware.SensorPrivacyManager
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
-import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
-import android.media.MediaRecorder
-import android.media.MicrophoneDirection
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -81,7 +78,8 @@ data class RecordingSettings(
     val preferBluetoothMic: Boolean,
     val requestAudioFocus: Boolean,
     val canExpandSpace: Boolean,
-    val useVADAutoStop: Boolean
+    val useVADAutoStop: Boolean,
+    val usePrewarmedRecorder: Boolean = false
 )
 
 data class AudioRecognizerSettings(
@@ -274,20 +272,15 @@ class AudioRecognizer(
 
 
     @Throws(SecurityException::class)
-    private fun createAudioRecorder(): AudioRecord {
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            16000,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            16000 * 2 * 5
-        )
+    private fun createAudioRecorder(preferBluetoothMic: Boolean): AudioRecord {
+        // Not used with a Bluetooth mic: the communication device is chosen before the recorder is
+        // created, and a recorder made before that choice may not follow it (not tested), so keep
+        // the existing order there.
+        val warm = if (settings.recordingConfiguration.usePrewarmedRecorder &&
+            !preferBluetoothMic) RecorderPrewarm.take() else null
+        val recorder = warm ?: RecorderPrewarm.create()
 
         this.recorder = recorder
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            recorder.setPreferredMicrophoneDirection(MicrophoneDirection.MIC_DIRECTION_TOWARDS_USER)
-        }
 
         return recorder
     }
@@ -456,7 +449,7 @@ class AudioRecognizer(
         val task = {
             recorder?.release()
 
-            val recorder = createAudioRecorder()
+            val recorder = createAudioRecorder(preferBluetoothMic)
 
             recorder.startRecording()
             this.recorder = recorder

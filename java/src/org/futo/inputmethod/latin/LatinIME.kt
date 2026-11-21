@@ -71,9 +71,11 @@ import org.futo.inputmethod.latin.uix.HiddenKeysSetting
 import org.futo.inputmethod.latin.uix.KeyBordersSetting
 import org.futo.inputmethod.latin.uix.KeyHintsSetting
 import org.futo.inputmethod.latin.uix.KeyboardColorScheme
+import org.futo.inputmethod.latin.uix.PREWARM_RECORDER
 import org.futo.inputmethod.latin.uix.SUGGESTION_BLACKLIST
 import org.futo.inputmethod.latin.uix.SettingsKey
 import org.futo.inputmethod.latin.uix.THEME_KEY
+import org.futo.inputmethod.latin.uix.USE_SYSTEM_VOICE_INPUT
 import org.futo.inputmethod.latin.uix.UixManager
 import org.futo.inputmethod.latin.uix.actions.CanThrowIfDebug
 import org.futo.inputmethod.latin.uix.createInlineSuggestionsRequest
@@ -103,6 +105,7 @@ import org.futo.inputmethod.v2keyboard.LayoutManager
 import org.futo.inputmethod.v2keyboard.dimensionsSameAs
 import org.futo.inputmethod.v2keyboard.getPrimaryLayoutOverride
 import org.futo.inputmethod.v2keyboard.isFoldableInnerDisplayAllowed
+import org.futo.voiceinput.shared.RecorderPrewarm
 import kotlin.math.roundToInt
 
 /** Whether or not we can render into the navbar */
@@ -630,6 +633,11 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
         imeManager.onStartInput()
         latinIMELegacy.onStartInputView(info, restarting)
         lifecycleScope.launch { uixManager.showUpdateNoticeIfNeeded() }
+        lifecycleScope.launch(Dispatchers.Default) {
+            if (applicationContext.getSetting(PREWARM_RECORDER) && !applicationContext.getSetting(USE_SYSTEM_VOICE_INPUT)) {
+                RecorderPrewarm.prewarm(applicationContext)
+            }
+        }
         updateColorsIfDynamicChanged()
         uixManager.updateEmojiTranslationsIfNeeded()
     }
@@ -639,6 +647,7 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
         latinIMELegacy.onFinishInputView(finishingInput)
         uixManager.onInputFinishing()
         imeManager.onFinishInput()
+        RecorderPrewarm.release()
     }
 
     override fun onFinishInput() {
