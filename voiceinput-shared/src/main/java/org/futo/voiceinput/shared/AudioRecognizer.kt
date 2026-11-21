@@ -108,6 +108,26 @@ class AudioRecognizer(
     private val useVAD = settings.recordingConfiguration.useVADAutoStop
 
     private var floatSamples: FloatBuffer = FloatBuffer.allocate(16000 * 30)
+
+    // whisper.cpp transcribes nothing unless the mel spans more than 100 frames (the "less than 1.0s"
+    // check, then the main loop's seek + 100 >= seek_end). With n_len_org = 1 + (n - 200) / 160 that
+    // takes at least 16200 samples, so shorter clips are padded with silence to 1.1 s. Zero padding
+    // leaves the encoder input unchanged (log_mel_spectrogram appends 30 s of zeros anyway); it only
+    // gets past that check.
+    private val MIN_MODEL_SAMPLES = 16000 * 11 / 10
+    // Padded near-silence makes Whisper invent text, so a short clip is only padded when VAD counted
+    // at least this many speech frames (30 ms each), not counting the first VAD_START_IGNORE_FRAMES of
+    // each recorder. Measured on one Pixel 8a: with Bluetooth earbuds, half of the silent taps gave
+    // exactly 3 speech frames starting at the first frame (the link starting up), and after ignoring
+    // the first 5 frames silent taps counted at most 3; with the built-in mic silent taps counted 0.
+    // Spoken clips counted 3-24, all but one 4 or more. Both numbers are fitted to that data, not
+    // derived. Without padding a clip this short gives no text at all, so a word missed here is lost
+    // just as before.
+    private val MIN_SPEECH_FRAMES = 4
+    private val VAD_START_IGNORE_FRAMES = 5
+    // Covers the whole recording, like floatSamples: neither is reset when setBluetooth restarts the
+    // recorder.
+    @Volatile private var speechFrames = 0
     private var recorderJob: Job? = null
     private var modelJob: Job? = null
     private var loadModelJob: Job? = null
@@ -324,6 +344,7 @@ class AudioRecognizer(
         val vadSampleBuffer = ShortBuffer.allocate(480)
         var numConsecutiveNonSpeech = 0
         var numConsecutiveSpeech = 0
+        var numVadFrames = 0
 
         val samples = ShortArray(1600)
 
@@ -351,6 +372,7 @@ class AudioRecognizer(
                 while (remainingSamples > 0) {
                     if (!vadSampleBuffer.hasRemaining()) {
                         val isSpeech = vad.isSpeech(vadSampleBuffer.array())
+                        numVadFrames++
                         vadSampleBuffer.clear()
                         vadSampleBuffer.rewind()
 
@@ -360,6 +382,7 @@ class AudioRecognizer(
                         } else {
                             numConsecutiveNonSpeech = 0
                             numConsecutiveSpeech++
+                            if (numVadFrames > VAD_START_IGNORE_FRAMES) speechFrames++
                         }
                     }
 
@@ -548,7 +571,10 @@ class AudioRecognizer(
             }
         }
 
-        val floatArray = floatSamples.array().sliceArray(0 until floatSamples.position())
+        val recorded = floatSamples.array().sliceArray(0 until floatSamples.position())
+        // Any other clip goes to the model exactly as before.
+        val pad = recorded.size < MIN_MODEL_SAMPLES && useVAD && speechFrames >= MIN_SPEECH_FRAMES
+        val floatArray = if (pad) recorded.copyOf(MIN_MODEL_SAMPLES) else recorded
 
         yield()
         val outputText = try {
