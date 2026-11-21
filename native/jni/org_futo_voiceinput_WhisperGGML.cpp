@@ -95,7 +95,13 @@ static jstring WhisperGGML_infer(JNIEnv *env, jobject instance, jlong handle, jf
     wparams.print_realtime = false;
     wparams.print_special = false;
     wparams.print_timestamps = false;
-    wparams.max_tokens = 256;
+    // A very short clip can send Whisper into a repetition loop (a quick "one" repeated until the
+    // decoder limit, a 3.5 s run instead of 0.5 s). Clips under 16200 samples give no text anyway, so
+    // in practice this caps clips of about 1-2 s. max_tokens counts decode steps, not the prompt.
+    // The cap bounds the run time, not the text. With 32, a beam stopped by the cap has result_len
+    // 33, so whisper_full_with_state's entropy check (result_len > 32) can still drop a looping beam
+    // when another beam ended with EOT; if every beam loops, the repeated text is returned.
+    wparams.max_tokens = num_samples < 16000 * 2 ? 32 : 256;
     wparams.n_threads = (int)num_procs;
 
     wparams.audio_ctx = std::max(160, std::min(1500, (int)ceil((double)num_samples / (double)(320.0)) + 32));
