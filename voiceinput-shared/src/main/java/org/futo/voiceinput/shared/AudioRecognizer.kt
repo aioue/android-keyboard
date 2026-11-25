@@ -116,6 +116,10 @@ class AudioRecognizer(
 
     private var communicationDevice = "unknown"
 
+    // Whether the device list seen by the last setCommunicationDevice() call had a Bluetooth SCO
+    // device. Saves createRecorderAndJob() from querying availableCommunicationDevices a second time.
+    private var bluetoothAvailable = false
+
     private fun focusAudio() {
         unfocusAudio()
 
@@ -148,26 +152,13 @@ class AudioRecognizer(
         }
     }
 
-    private fun isBluetoothAvailable(): Boolean {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                val devices = audioManager.availableCommunicationDevices
-
-                return devices.firstOrNull {
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                } != null
-            }
-        } catch(_: Exception) {}
-
-        return false
-    }
-
     private fun setCommunicationDevice(preferBluetoothMic: Boolean): Pair<Boolean, String> {
+        bluetoothAvailable = false
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 val devices = audioManager.availableCommunicationDevices
+                bluetoothAvailable = devices.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
                 val tgtDevice =
                     devices.firstOrNull { preferBluetoothMic && it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } ?:
                     devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC } ?:
@@ -487,7 +478,7 @@ class AudioRecognizer(
 
 
         return MicrophoneDeviceState(
-            bluetoothAvailable = bluetoothInfo.first || isBluetoothAvailable(),
+            bluetoothAvailable = bluetoothInfo.first || bluetoothAvailable,
             bluetoothActive = bluetoothInfo.first,
             deviceName = bluetoothInfo.second,
             bluetoothPreferredByUser = settings.recordingConfiguration.preferBluetoothMic,
