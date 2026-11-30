@@ -25,8 +25,9 @@ object RecorderPrewarm {
     private var warm: AudioRecord? = null
     private val releaseRunnable = Runnable { dropWarm() }
 
-    // True from onKeyboardShown() until release() (keyboard hidden). A recorder built while the
-    // keyboard hides is released instead of installed, so none is held while hidden.
+    // True from onKeyboardShown() until release() (keyboard hidden), and never for a password field.
+    // A recorder built while the keyboard hides is released instead of installed, so none is held
+    // while hidden.
     private var shown = false
 
     // Same parameters as AudioRecognizer's own recorder, so the two are interchangeable.
@@ -44,8 +45,15 @@ object RecorderPrewarm {
         return recorder
     }
 
+    /**
+     * [sensitiveField]: the editor is a password field. Nothing is captured by an unstarted
+     * recorder, but there is no reason to hold one there, so it is not prepared.
+     */
     @Synchronized
-    fun onKeyboardShown() { shown = true }
+    fun onKeyboardShown(sensitiveField: Boolean) {
+        shown = !sensitiveField
+        if (sensitiveField) dropWarm()
+    }
 
     /**
      * Call from a background thread. Does nothing without mic permission, while hidden, or if
