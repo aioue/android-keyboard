@@ -47,6 +47,16 @@ Reading these:
 
 Battery and memory use of the held pre-warmed recorder; other apps recording while it is held; other phones and earbuds; chunked dictation on a real 30 s recording; swipe accuracy after the language-model fix.
 
+## Bluetooth mic start-up (EarFun Air Pro 3, "Prefer Bluetooth Mic" on)
+
+Looked at with `logcat -b all` on the phone (16 presses, 8 with the start sound on, 8 off, interleaved; the raw system log is not kept because it holds other apps' lines).
+
+- Tap to first audio read, median: 793 ms with "Indication sounds" on (7 presses), 947 ms with it off (8 presses). No benefit from turning the sound off.
+- The keyboard asks for the Bluetooth route 64-241 ms after the tap. The phone's Bluetooth stack then opens the call-audio (eSCO) link: from "opening" to "open" it takes 70-856 ms, median 614 ms (the stack reports mSBC wideband, `esco_codec: 2`). The link is open 201-1072 ms after the tap, median 723 ms. First audio follows within about 100 ms of that.
+- "First audio read returned" can come early: in one press it returned at 208 ms, 420 ms before the link was open, so in Bluetooth mode it is not a reliable measure of when real audio starts. The better mark is the stack's SCO `OPENING_ST>OPEN_ST` change.
+- Nothing in the keyboard's own code adds to this. The slow part is the headset's end of the link (the phone also logs "Unable to set link into sniff mode" and "Unable to set link policy active", so waking the headset link may be part of it; not isolated).
+- LE Audio would avoid this link, but the EarFun Air Pro 3 on this phone reports only classic Bluetooth profiles (A2DP, AVRCP, HFP, headset), so it is not available with this headset.
+
 ### Runs not used
 
 Earlier logs from the same sessions are not kept: pre-warm runs with "Prefer Bluetooth Mic" on (pre-warm skipped, so no effect), and two master runs invalidated by a test-build bug that flipped the stored Bluetooth preference.
